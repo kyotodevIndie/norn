@@ -15,7 +15,7 @@ importers:
         specifier: ^8.0.0
         version: 8.57.1
       tsup:
-        specifier: ^8.0.0
+        specifier: ^8.5.0
         version: 8.5.0(postcss@8.5.6)(typescript@5.9.3)
       turbo:
         specifier: ^2.0.0
@@ -26,6 +26,14 @@ importers:
       vitest:
         specifier: ^1.0.0
         version: 1.6.1(@types/node@20.19.19)
+
+  packages/core: {}
+
+  packages/plugins/reactivity:
+    dependencies:
+      '@norn/core':
+        specifier: workspace:*
+        version: link:../../core
 
 packages:
 

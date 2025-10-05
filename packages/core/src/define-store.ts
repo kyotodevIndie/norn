@@ -1,49 +1,28 @@
 import type {
-  DefineStoreOptions,
+  StoreDefinition,
   Store,
-  StateTree,
-  GettersTree,
-  ActionsTree,
   StoreSetup,
-  StoreSetupReturn,
   SubscriptionCallback,
   NornInstance
 } from './types'
-import { isState, isDerived, unwrap } from './primitives'
+import { isState, isDerived } from './primitives'
+import { createNorn } from './plugin-system'
 
 /**
  * Define uma store - suporta Options API e Composition API
  */
-export function defineStore
-  Id extends string,
-  S extends StateTree = StateTree,
-  G extends GettersTree<S> = GettersTree<S>,
-  A extends ActionsTree<S, G> = ActionsTree<S, G>
->(
-  id: Id,
-  options: DefineStoreOptions<Id, S, G, A>
-): (norn?: NornInstance) => Store<Id, S, G, A>
-
-export function defineStore
-  Id extends string,
-  SR extends StoreSetupReturn = StoreSetupReturn
->(
-  id: Id,
-  setup: StoreSetup<SR>
-): (norn?: NornInstance) => Store<Id, any, any, any>
-
 export function defineStore(
   id: string,
-  optionsOrSetup: any
-): (norn?: NornInstance) => Store<any, any, any, any> {
+  optionsOrSetup: StoreDefinition | StoreSetup
+): (norn?: NornInstance) => Store {
   // Detecta se é Options API ou Composition API
   const isSetupStore = typeof optionsOrSetup === 'function'
 
-  return function useStore(norn?: NornInstance): Store<any, any, any, any> {
+  return function useStore(norn?: NornInstance): Store {
     // Se não passar norn, cria uma instância global (singleton)
     if (!norn) {
       if (!globalNorn) {
-        globalNorn = createGlobalNorn()
+        globalNorn = createNorn()
       }
       norn = globalNorn
     }
@@ -56,8 +35,8 @@ export function defineStore(
 
     // Cria nova store
     const store = isSetupStore
-      ? createSetupStore(id, optionsOrSetup, norn)
-      : createOptionsStore(id, optionsOrSetup, norn)
+      ? createSetupStore(id, optionsOrSetup as StoreSetup, norn)
+      : createOptionsStore(id, optionsOrSetup as StoreDefinition, norn)
 
     // Registra no norn
     norn._stores[id] = store
@@ -71,9 +50,9 @@ export function defineStore(
  */
 function createOptionsStore(
   id: string,
-  options: DefineStoreOptions<string, any, any, any>,
+  options: StoreDefinition,
   norn: NornInstance
-): Store<any, any, any, any> {
+): Store {
   const { state: stateFn, getters = {}, actions = {} } = options
 
   // State inicial
@@ -81,12 +60,22 @@ function createOptionsStore(
   const state = { ...initialState }
 
   // Subscribers
-  const subscribers: Set<SubscriptionCallback<any>> = new Set()
+  const subscribers: Set<SubscriptionCallback> = new Set()
 
   // Função para notificar mudanças
   function notify(newState: any, oldState: any) {
     subscribers.forEach(callback => callback(newState, oldState))
   }
+
+  // Proxy para interceptar mudanças no state
+  const stateProxy = new Proxy(state, {
+    set(target, key, value) {
+      const prevState = { ...target }
+      target[key as string] = value
+      notify(target, prevState)
+      return true
+    }
+  })
 
   // Cria getters computados
   const computedGetters: any = {}
@@ -95,7 +84,7 @@ function createOptionsStore(
       get() {
         const getter = getters[key]
         return typeof getter === 'function'
-          ? getter.call(store, state)
+          ? getter.call(store, stateProxy)
           : getter
       },
       enumerable: true
@@ -106,30 +95,27 @@ function createOptionsStore(
   const boundActions: any = {}
   Object.keys(actions).forEach(key => {
     boundActions[key] = function (...args: any[]) {
-      const prevState = { ...state }
       const result = actions[key].apply(store, args)
-      notify(state, prevState)
       return result
     }
   })
 
   // Monta store
-  const store: Store<any, any, any, any> = {
+  const store: Store = {
     $id: id,
-    $state: state,
+    $state: stateProxy,
 
     $reset() {
-      Object.assign(state, stateFn ? stateFn() : {})
-      notify(state, state)
+      const newState = stateFn ? stateFn() : {}
+      Object.keys(stateProxy).forEach(key => delete stateProxy[key])
+      Object.assign(stateProxy, newState)
     },
 
     $patch(partialState: any) {
-      const prevState = { ...state }
-      Object.assign(state, partialState)
-      notify(state, prevState)
+      Object.assign(stateProxy, partialState)
     },
 
-    $subscribe(callback: SubscriptionCallback<any>) {
+    $subscribe(callback: SubscriptionCallback) {
       subscribers.add(callback)
       return () => subscribers.delete(callback)
     },
@@ -139,7 +125,7 @@ function createOptionsStore(
       delete norn._stores[id]
     },
 
-    ...state,
+    ...stateProxy,
     ...computedGetters,
     ...boundActions
   }
@@ -152,9 +138,9 @@ function createOptionsStore(
  */
 function createSetupStore(
   id: string,
-  setup: StoreSetup<any>,
+  setup: StoreSetup,
   norn: NornInstance
-): Store<any, any, any, any> {
+): Store {
   // Executa setup
   const setupReturn = setup()
 
@@ -201,9 +187,3 @@ function createSetupStore(
  * Norn global singleton (opcional)
  */
 let globalNorn: NornInstance | undefined
-
-function createGlobalNorn(): NornInstance {
-  // Importa dinamicamente para evitar circular dependency
-  const { createNorn } = require('./plugin-system')
-  return createNorn()
-}

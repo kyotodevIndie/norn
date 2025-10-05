@@ -19,24 +19,14 @@ export interface NornConfig {
 export type StateTree = Record<string, any>
 
 /**
- * Getter definition - pode retornar qualquer tipo
+ * Getter definition
  */
-export type Getter<S extends StateTree = StateTree> = (state: S) => any
+export type Getter = (state: any) => any
 
 /**
- * Getters record with `this` context
+ * Getters tree
  */
-export type GettersTree<S extends StateTree = StateTree> = Record
-  string,
-  Getter<S> | ((this: S & UnwrapGetters<GettersTree<S>>) => any)
->
-
-/**
- * Unwrap getters to get their return types
- */
-export type UnwrapGetters<G extends GettersTree> = {
-  [K in keyof G]: G[K] extends (...args: any[]) => infer R ? R : never
-}
+export type GettersTree = Record<string, Getter | ((...args: any[]) => any)>
 
 /**
  * Action definition
@@ -44,26 +34,18 @@ export type UnwrapGetters<G extends GettersTree> = {
 export type Action = (...args: any[]) => any
 
 /**
- * Actions tree with `this` context
+ * Actions tree
  */
-export type ActionsTree<S extends StateTree = StateTree, G extends GettersTree<S> = GettersTree<S>> = Record
-  string,
-  (this: S & UnwrapGetters<G> & ActionsTree<S, G>, ...args: any[]) => any
->
+export type ActionsTree = Record<string, Action>
 
 /**
  * Options API - Store definition object
  */
-export interface StoreDefinition
-  Id extends string = string,
-  S extends StateTree = StateTree,
-  G extends GettersTree<S> = GettersTree<S>,
-  A extends ActionsTree<S, G> = ActionsTree<S, G>
-> {
-  id: Id
-  state?: () => S
-  getters?: G
-  actions?: A
+export interface StoreDefinition {
+  id: string
+  state?: () => StateTree
+  getters?: GettersTree
+  actions?: ActionsTree
 }
 
 /**
@@ -76,48 +58,34 @@ export interface StoreSetupReturn extends StateTree {
 /**
  * Composition API - Setup function
  */
-export type StoreSetup<SR extends StoreSetupReturn = StoreSetupReturn> = () => SR
-
-/**
- * Store options - pode ser Options API ou Composition API
- */
-export type DefineStoreOptions
-  Id extends string,
-  S extends StateTree,
-  G extends GettersTree<S>,
-  A extends ActionsTree<S, G>
-> = StoreDefinition<Id, S, G, A>
+export type StoreSetup = () => StoreSetupReturn
 
 /**
  * Store instance type
  */
-export type Store
-  Id extends string = string,
-  S extends StateTree = StateTree,
-  G extends GettersTree<S> = GettersTree<S>,
-  A extends ActionsTree<S, G> = ActionsTree<S, G>
-> = S & UnwrapGetters<G> & A & {
-  $id: Id
-  $state: S
+export interface Store {
+  $id: string
+  $state: StateTree
   $reset: () => void
-  $patch: (partialState: Partial<S>) => void
-  $subscribe: (callback: SubscriptionCallback<S>) => () => void
+  $patch: (partialState: Partial<StateTree>) => void
+  $subscribe: (callback: SubscriptionCallback) => () => void
   $dispose: () => void
+  [key: string]: any
 }
 
 /**
  * Subscription callback
  */
-export type SubscriptionCallback<S extends StateTree = StateTree> = (
-  state: S,
-  prevState: S
+export type SubscriptionCallback = (
+  state: StateTree,
+  prevState: StateTree
 ) => void
 
 /**
- * Store registry - mantém todas as stores criadas
+ * Store registry
  */
 export interface StoreRegistry {
-  [id: string]: Store<any, any, any, any>
+  [id: string]: Store
 }
 
 /**
@@ -127,7 +95,7 @@ export interface NornInstance {
   _stores: StoreRegistry
   _plugins: NornPlugin[]
   install: (plugin: NornPlugin) => void
-  getStore: <T extends Store = Store>(id: string) => T | undefined
+  getStore: (id: string) => Store | undefined
 }
 
 /**
